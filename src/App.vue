@@ -1,129 +1,244 @@
 <template>
-  <TopNav :cartItemCount="cartItemCount"/>
-  <router-view
-    :products="products"
-    :cartItems="cartItems"
-    @addToCart="addToCart"
-    @removeFromCart="removeFromCart"
-    @submitOrder="submitOrder"
-  ></router-view>
+  <TopNav :cartItemCount="cartItemCount" :products="products"/>
+  
+  <div class="main-container">
+    
+    <aside class="sidebar" v-if="$route.path === '/'">
+      <FilterMenu 
+        :categories="uniqueCategories" 
+        :selectedCategory="currentCategory"
+        :maxPriceLimit="highestProductPrice"  @filterUpdate="updateCategory"
+        @priceUpdate="updatePrice" 
+      />
+    </aside>
+
+    <main class="content" :class="{ 'full-width': $route.path !== '/' }">
+      <router-view
+        :products="productsForView" 
+        :cartItems="cartItems"
+        @addToCart="addToCart"
+        @removeFromCart="removeFromCart"
+        @submitOrder="submitOrder"
+      ></router-view>
+    </main>
+  </div>
 </template>
 
 <script>
 import TopNav from './components/TopNav.vue'
+import FilterMenu from './components/FilterMenu.vue'
 
 export default {
   name: 'App',
   components: {
-    TopNav
+    TopNav,
+    FilterMenu
   },
   data() {
     return {
       cartItems: [],
       products: [],
+      currentCategory: '',
+      filterMinPrice: 0,
+      filterMaxPrice: 10000
     }
   },
   computed: {
     cartItemCount() {
-      return this.cartItems.reduce((total, item) => {
-        return total + item.quantity
-      }, 0)
+      return this.cartItems.reduce((total, item) => total + item.quantity, 0)
+    },
+    uniqueCategories() {
+      const categories = this.products.map(p => p.category).filter(c => c);
+      return [...new Set(categories)].sort();
+    },
+    highestProductPrice() {
+      if (this.products.length === 0) return 9999;
+      return Math.ceil(Math.max(...this.products.map(p => parseFloat(p.price))));
+    },
+    filteredProducts() {
+      return this.products.filter(p => {
+        const matchesCategory = this.currentCategory === '' || p.category === this.currentCategory;
+        const price = parseFloat(p.price); 
+        const matchesPrice = price >= this.filterMinPrice && price <= this.filterMaxPrice;
+
+        return matchesCategory && matchesPrice;
+      });
+    },
+    productsForView() {
+      if (this.$route.path === '/') {
+        return this.filteredProducts;
+      }
+      return this.products;
     }
   },
   mounted() {
-    this.getProducts()
+    this.getProducts();
+    document.title = "Best Buy: Shop Online For Deals & Save | Best Buy Canada";
   },
   methods: {
+    // Update current category filter
+    updateCategory(category) {
+      this.currentCategory = category;
+      if (this.$route.path !== '/') this.$router.push('/');
+    },
+    // Update price range filter
+    updatePrice({ min, max }) {
+      this.filterMinPrice = min;
+      this.filterMaxPrice = max;
+    },
+    // Fetch products from backend
     getProducts() {
       fetch('/products')
         .then(response => response.json())
         .then(products => {
-          console.log('success getting proxy products')
-          this.products = products
+          this.products = products.map(p => ({
+            ...p,
+            image: `/products/${p.id}/image`
+          }));
+          const maxPrice = Math.ceil(Math.max(...this.products.map(p => parseFloat(p.price) || 0)));
+          this.filterMaxPrice = maxPrice > 10000 ? maxPrice : 10000;
         })
-        .catch(error => {
-          console.log(error)
-          alert('Error occurred while fetching products')
-        })
+        .catch(error => console.log(error))
     },
+    // Add product to cart
     addToCart({ productId, quantity }) {
-      // check if the product is already in the cart
-      const existingCartItem = this.cartItems.find(
-        item => item.product.id == productId
-      )
+      const existingCartItem = this.cartItems.find(item => item.product.id == productId)
       if (existingCartItem) {
-        // if it is, increment the quantity
         existingCartItem.quantity += quantity
       } else {
-        // if not, find the product, and add it with quantity to the cart
         const product = this.products.find(product => product.id == productId)
         this.cartItems.push({ product, quantity })
       }
     },
+    // Remove product from cart
     removeFromCart(index) {
       this.cartItems.splice(index, 1)
     },
-    submitOrder() {
-      // get the order-service URL from an environment variable
-      // const orderServiceUrl = process.env.VUE_APP_ORDER_SERVICE_URL;
+    // Submit the full order after validation
+    submitOrder(checkoutData) {
+      if (!checkoutData) return;
 
-      // create an order object
       const order = {
         customerId: Math.floor(Math.random() * 10000000000).toString(),
-        items: this.cartItems.map(item => {
-          return {
+        items: this.cartItems.map(item => ({
             productId: item.product.id,
             quantity: item.quantity,
             price: item.product.price
-          }
-        })
+        })),
+        shipping: checkoutData.shipping,
+        payment: checkoutData.payment,
+        addressConfirmed: checkoutData.addressConfirmed 
       }
 
-      console.log(JSON.stringify(order));
-
-      // call the order-service using fetch
       fetch(`/order`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(order)
       })
-        .then(response => {
-          console.log(response)
-          if (!response.ok) {
-            alert('Error occurred while submitting order')
-          } else {
-            this.cartItems = []
-            alert('Order submitted successfully')
+      .then(async response => {
+          const data = await response.json();
+          if (response.ok) {
+            this.cartItems = [];
+            alert('Order submitted successfully!');
+            if (this.$route.path !== '/') this.$router.push('/');
+            return;
           }
-        })
-        .catch(error => {
-          console.log(error)
-          alert('Error occurred while submitting order')
-        })
+
+          if (response.status === 409 && data.suggestion) {
+            const useSuggestion = confirm(
+              `We found a better match for your address:\n\n` +
+              `Input: ${order.shipping.address1}, ${order.shipping.city}\n` +
+              `Suggestion: ${data.suggestion.address1}, ${data.suggestion.city}, ${data.suggestion.postalCode}\n\n` +
+              `Do you want to use the suggestion?`
+            );
+
+            if (useSuggestion) {
+              checkoutData.shipping = { ...checkoutData.shipping, ...data.suggestion };
+              checkoutData.addressConfirmed = true;
+              this.submitOrder(checkoutData);
+            } else {
+              const forceOriginal = confirm("Do you want to use your original address anyway?");
+              if (forceOriginal) {
+                checkoutData.addressConfirmed = true;
+                this.submitOrder(checkoutData);
+              }
+            }
+            return;
+          }
+
+          alert(`Error: ${data.error || 'Unknown error'}`);
+      })
+      .catch(error => {
+          console.log(error);
+          alert('Network error occurred');
+      })
     }
   },
 }
 </script>
 
 <style>
+@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;700&display=swap');
+
 body {
-  background-image: url('@/assets/algonquin.jpg');
+  background-color: #f9f9f9;
   background-size: cover;
   background-position: center;
-  background-attachment: fixed; /* Keeps the background in place when scrolling */
+  background-attachment: fixed;
   margin: 0;
   padding: 0;
 }
 
 #app {
-  font-family: Avenir, Helvetica, Arial, sans-serif;
+  font-family: 'Roboto', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-align: center;
   color: #2c3e50;
   margin-top: 120px;
+}
+
+.main-container {
+  display: flex;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 20px;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.sidebar {
+  flex: 0 0 25%;
+  max-width: 300px;
+  position: sticky;
+  top: 140px;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+}
+
+.content.full-width {
+  flex: 0 0 100%; 
+  max-width: 100%;
+}
+
+.sidebar ul {
+  flex-direction: column; 
+}
+
+@media (max-width: 768px) {
+  .main-container {
+    flex-direction: column;
+  }
+  .sidebar {
+    flex: 0 0 100%;
+    width: 100%;
+    max-width: none;
+    position: static;
+    margin-bottom: 20px;
+  }
 }
 
 footer {
@@ -154,14 +269,9 @@ li {
   margin: 0 1rem;
 }
 
-a {
-  color: #fff;
-  text-decoration: none;
-}
-
 button {
   padding: 10px;
-  background-color: #005f8b;
+  background-color: #0046BE;
   color: #fff;
   border: none;
   border-radius: 5px;
@@ -169,59 +279,13 @@ button {
   height: 42px;
 }
 
-.product-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+button:hover {
+ color: #ffe007;
 }
 
-.product-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  margin: 1rem;
-  padding: 1rem;
-  border: 1px solid #ccc;
-  border-radius: 0.5rem;
-  background-color: rgba(255, 255, 255, 0.9);
-}
-
-.product-card img {
-  max-width: 100%;
-  margin-bottom: 1rem;
-}
-
-.product-card a {
-  text-decoration: none;
-  color: #333;
-}
-
-.product-card h2 {
-  font-weight: bold;
-  margin-bottom: 0.5rem;
-}
-
-.product-card p {
-  margin-bottom: 1rem;
-}
-
-.product-controls {
-  display: flex;
-  align-items: center;
-  margin-top: 0.5rem;
-}
-
-.product-controls p {
-  margin-right: 20px;
-}
-
-.product-controls button:hover {
-  background-color: #005f8b;
-}
-
-.product-price {
-  font-weight: bold;
-  font-size: 1.2rem;
+button:active {
+  background-color: #003691; 
+  transform: translateY(1px);
 }
 
 .quantity-input {
@@ -231,52 +295,5 @@ button {
   border-radius: 5px;
   padding: 5px;
   margin-right: 10px;
-}
-
-.shopping-cart {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  background-color: rgba(255, 255, 255, 0.9);
-}
-
-.shopping-cart h2 {
-  font-size: 24px;
-  margin-bottom: 20px;
-}
-
-.shopping-cart-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.shopping-cart-table th,
-.shopping-cart-table td {
-  padding: 10px;
-  text-align: left;
-  border-bottom: 1px solid #ddd;
-}
-
-.shopping-cart-table th {
-  font-weight: bold;
-}
-
-.shopping-cart-table td img {
-  display: block;
-  margin: 0 auto;
-}
-
-.checkout-button {
-  margin-top: 20px;
-  padding: 10px 20px;
-  background-color: #007acc;
-  color: #fff;
-  border: none;
-  border-radius: 5px;
-  cursor: pointer;
-}
-
-.checkout-button:hover {
-  background-color: #005f8b;
 }
 </style>
