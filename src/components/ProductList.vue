@@ -27,10 +27,7 @@ export default {
   },
   methods: {
     addToCart({ productId, quantity }) {
-      this.$emit('addToCart', {
-        productId: productId,
-        quantity: quantity
-      })
+      this.$emit('addToCart', { productId, quantity })
     }
   }
 }

@@ -53,12 +53,12 @@ export default {
     },
     highestProductPrice() {
       if (this.products.length === 0) return 9999;
-      return Math.ceil(Math.max(...this.products.map(p => parseFloat(p.price))));
+      return Math.ceil(Math.max(...this.products.map(p => this.parsePrice(p.price))));
     },
     filteredProducts() {
       return this.products.filter(p => {
         const matchesCategory = this.currentCategory === '' || p.category === this.currentCategory;
-        const price = parseFloat(p.price); 
+        const price = this.parsePrice(p.price);
         const matchesPrice = price >= this.filterMinPrice && price <= this.filterMaxPrice;
 
         return matchesCategory && matchesPrice;
@@ -76,6 +76,10 @@ export default {
     document.title = "Best Buy: Shop Online For Deals & Save | Best Buy Canada";
   },
   methods: {
+    parsePrice(value) {
+      const parsed = Number.parseFloat(value)
+      return Number.isFinite(parsed) ? parsed : 0
+    },
     // Update current category filter
     updateCategory(category) {
       this.currentCategory = category;
@@ -95,7 +99,7 @@ export default {
             ...p,
             image: `/products/${p.id}/image`
           }));
-          const maxPrice = Math.ceil(Math.max(...this.products.map(p => parseFloat(p.price) || 0)));
+          const maxPrice = Math.ceil(Math.max(...this.products.map(p => this.parsePrice(p.price))));
           this.filterMaxPrice = maxPrice > 10000 ? maxPrice : 10000;
         })
         .catch(error => console.log(error))
@@ -115,7 +119,7 @@ export default {
       this.cartItems.splice(index, 1)
     },
     // Submit the full order after validation
-    submitOrder(checkoutData) {
+    async submitOrder(checkoutData) {
       if (!checkoutData) return;
 
       const order = {
@@ -130,48 +134,50 @@ export default {
         addressConfirmed: checkoutData.addressConfirmed 
       }
 
-      fetch(`/order`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(order)
-      })
-      .then(async response => {
-          const data = await response.json();
-          if (response.ok) {
-            this.cartItems = [];
-            alert('Order submitted successfully!');
-            if (this.$route.path !== '/') this.$router.push('/');
-            return;
-          }
+      try {
+        const response = await fetch(`/order`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(order)
+        })
 
-          if (response.status === 409 && data.suggestion) {
-            const useSuggestion = confirm(
-              `We found a better match for your address:\n\n` +
-              `Input: ${order.shipping.address1}, ${order.shipping.city}\n` +
-              `Suggestion: ${data.suggestion.address1}, ${data.suggestion.city}, ${data.suggestion.postalCode}\n\n` +
-              `Do you want to use the suggestion?`
-            );
+        const rawBody = await response.text()
+        const data = rawBody ? JSON.parse(rawBody) : {}
 
-            if (useSuggestion) {
-              checkoutData.shipping = { ...checkoutData.shipping, ...data.suggestion };
-              checkoutData.addressConfirmed = true;
-              this.submitOrder(checkoutData);
-            } else {
-              const forceOriginal = confirm("Do you want to use your original address anyway?");
-              if (forceOriginal) {
-                checkoutData.addressConfirmed = true;
-                this.submitOrder(checkoutData);
-              }
+        if (response.ok) {
+          this.cartItems = []
+          alert('Order submitted successfully!')
+          if (this.$route.path !== '/') this.$router.push('/')
+          return
+        }
+
+        if (response.status === 409 && data.suggestion) {
+          const useSuggestion = confirm(
+            `We found a better match for your address:\n\n` +
+            `Input: ${order.shipping.address1}, ${order.shipping.city}\n` +
+            `Suggestion: ${data.suggestion.address1}, ${data.suggestion.city}, ${data.suggestion.postalCode}\n\n` +
+            `Do you want to use the suggestion?`
+          )
+
+          if (useSuggestion) {
+            checkoutData.shipping = { ...checkoutData.shipping, ...data.suggestion }
+            checkoutData.addressConfirmed = true
+            await this.submitOrder(checkoutData)
+          } else {
+            const forceOriginal = confirm('Do you want to use your original address anyway?')
+            if (forceOriginal) {
+              checkoutData.addressConfirmed = true
+              await this.submitOrder(checkoutData)
             }
-            return;
           }
+          return
+        }
 
-          alert(`Error: ${data.error || 'Unknown error'}`);
-      })
-      .catch(error => {
-          console.log(error);
-          alert('Network error occurred');
-      })
+        alert(`Error: ${data.error || 'Unknown error'}`)
+      } catch (error) {
+        console.log(error)
+        alert('Network error occurred')
+      }
     }
   },
 }
