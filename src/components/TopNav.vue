@@ -1,10 +1,13 @@
 <template>
   <nav>
     <div class="logo">
-      <a href="/">
-        <img src="/algonquin-pet-store.png" alt="Algonquin Pet Store Logo">
-      </a>
+      <router-link to="/" @click="closeNav">
+        <img src="/best-buy-logo.png" alt="Best Buy Logo">
+      </router-link>
     </div>
+    
+    <SearchBar :products="products" /> 
+
     <button class="hamburger" @click="toggleNav">
       <span class="hamburger-icon"></span>
     </button>
@@ -16,9 +19,20 @@
 </template>
 
 <script>
+import SearchBar from './SearchBar.vue';
+
 export default {
   name: 'TopNav',
-  props: ['cartItemCount'],
+  components: {
+    SearchBar 
+  },
+  props: {
+    cartItemCount: Number,
+    products: {
+      type: Array,
+      default: () => []
+    }
+  },
   data() {
     return {
       isNavOpen: false
@@ -38,9 +52,9 @@ export default {
 <style scoped>
 nav {
   display: flex;
-  justify-content: space-between;
+  justify-content: space-between; 
   align-items: center;
-  background-color: #3c673cd7;
+  background-color: #0046BE;
   color: #fff;
   padding-top: 0.5rem;
   padding-left: 1rem;
@@ -50,18 +64,34 @@ nav {
   top: 0;
   left: 0;
   right: 0;
+  z-index: 100;
+}
+
+.search-container {
+    flex-grow: 0; 
+    margin: 0 20px; 
+    max-width: 500px;
 }
 
 nav img {
-  width: 60px;
+  width: 120px;
   height: auto;
 }
 
 .nav-links {
+  flex-shrink: 0; 
   display: flex;
   list-style: none;
-  font-size: 1.5rem;
-  font-weight: bold;
+}
+
+.nav-links li a {
+  color: white; 
+  text-decoration: none;
+}
+
+.nav-links li a:hover {
+  color: #FFF007; 
+  text-decoration: none;
 }
 
 .hamburger {
@@ -71,7 +101,7 @@ nav img {
   cursor: pointer;
   padding: 0;
   margin: 0;
-  margin-top: -40px;
+  margin-top: 0; 
 }
 
 .hamburger-icon {
@@ -104,10 +134,22 @@ nav img {
 }
 
 @media (max-width: 768px) {
+  .search-container {
+    order: 3; 
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    padding: 0.5rem 1rem;
+    background-color: #0046BE; 
+  }
+
   .nav-links {
     display: none;
     position: absolute;
-    top: 100%;
+    top: calc(100% + 50px); 
     left: 0;
     right: 0;
     background-color: #333;
